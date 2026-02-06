@@ -27,6 +27,14 @@ logger = logging.getLogger("unoserver")
 
 
 class XMLRPCServer(xmlrpc.server.SimpleXMLRPCServer):
+    """XMLRPC server that supports concurrent request acceptance.
+
+    Note: while this accepts connections concurrently, the actual conversion
+    work is serialised by LibreOffice (single-threaded UNO bridge). The
+    threading allows the server to accept new requests while a conversion is
+    running, queueing them for processing.
+    """
+
     def __init__(
         self,
         addr: tuple[str, int],
@@ -414,6 +422,54 @@ class UnoServer:
                     else:
                         stop_after()
                         return result
+
+            @server.register_function
+            def convert_batch(
+                files,
+                convert_to=None,
+                filtername=None,
+                filter_options=[],
+                update_index=True,
+                infiltername=None,
+                password=None,
+            ):
+                """Convert multiple documents in a single XMLRPC call.
+
+                Each item in files should be a list/tuple of [inpath, outpath].
+                Returns a list of results (None for each successful conversion,
+                or a fault string for failures).
+                """
+                results = []
+                for item in files:
+                    inpath, outpath = item[0], item[1]
+                    try:
+                        with futures.ThreadPoolExecutor() as executor:
+                            future = executor.submit(
+                                self.conv.convert,
+                                inpath,
+                                None,  # indata
+                                outpath,
+                                convert_to,
+                                filtername,
+                                filter_options,
+                                update_index,
+                                infiltername,
+                                password,
+                            )
+                            result = future.result(timeout=self.conversion_timeout)
+                            results.append(None)  # success
+                    except futures.TimeoutError:
+                        logger.error(
+                            "Conversion timeout for %s, terminating.", inpath
+                        )
+                        self.conv.local_context.dispose()
+                        self.libreoffice_process.terminate()
+                        raise
+                    except Exception as e:
+                        results.append(str(e))
+
+                stop_after()
+                return results
 
             @server.register_function
             def compare(
