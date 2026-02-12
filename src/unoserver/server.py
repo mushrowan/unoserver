@@ -15,6 +15,7 @@ import time
 import xmlrpc.server
 from importlib import metadata
 from pathlib import Path
+from socketserver import ThreadingMixIn
 
 from concurrent import futures
 
@@ -26,14 +27,15 @@ __version__ = metadata.version("unoserver")
 logger = logging.getLogger("unoserver")
 
 
-class XMLRPCServer(xmlrpc.server.SimpleXMLRPCServer):
-    """XMLRPC server that supports concurrent request acceptance.
+class XMLRPCServer(ThreadingMixIn, xmlrpc.server.SimpleXMLRPCServer):
+    """XMLRPC server that accepts connections concurrently.
 
-    Note: while this accepts connections concurrently, the actual conversion
-    work is serialised by LibreOffice (single-threaded UNO bridge). The
-    threading allows the server to accept new requests while a conversion is
-    running, queueing them for processing.
+    The actual conversion work is serialised by LibreOffice (single-threaded
+    UNO bridge). Threading allows the server to accept and queue new requests
+    while a conversion is running, rather than blocking the socket.
     """
+
+    daemon_threads = True
 
     def __init__(
         self,
