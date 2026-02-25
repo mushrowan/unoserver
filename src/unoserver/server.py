@@ -442,10 +442,10 @@ class UnoServer:
                 or a fault string for failures).
                 """
                 results = []
-                for item in files:
-                    inpath, outpath = item[0], item[1]
-                    try:
-                        with futures.ThreadPoolExecutor() as executor:
+                with futures.ThreadPoolExecutor() as executor:
+                    for item in files:
+                        inpath, outpath = item[0], item[1]
+                        try:
                             future = executor.submit(
                                 self.conv.convert,
                                 inpath,
@@ -458,17 +458,17 @@ class UnoServer:
                                 infiltername,
                                 password,
                             )
-                            result = future.result(timeout=self.conversion_timeout)
+                            future.result(timeout=self.conversion_timeout)
                             results.append(None)  # success
-                    except futures.TimeoutError:
-                        logger.error(
-                            "Conversion timeout for %s, terminating.", inpath
-                        )
-                        self.conv.local_context.dispose()
-                        self.libreoffice_process.terminate()
-                        raise
-                    except Exception as e:
-                        results.append(str(e))
+                        except futures.TimeoutError:
+                            logger.error(
+                                "Conversion timeout for %s, terminating.", inpath
+                            )
+                            self.conv.local_context.dispose()
+                            self.libreoffice_process.terminate()
+                            raise
+                        except Exception as e:
+                            results.append(str(e))
 
                 stop_after()
                 return results
